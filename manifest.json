@@ -1,0 +1,11 @@
+{
+  "name": "Web Push 测试台",
+  "short_name": "Push测试",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e1014",
+  "theme_color": "#0e1014",
+  "lang": "zh-CN",
+  "icons": []
+}
