@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>返回键陷阱测试台</title>
+<style>
+  :root{
+    --bg:#0e1014; --card:#171b22; --card2:#1e232c; --line:#2a313d;
+    --txt:#e9eef6; --sub:#94a0b2; --accent:#4c8dff; --ok:#33c46e; --warn:#f0b23c; --err:#ff5f5f;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:var(--bg); color:var(--txt); min-height:100vh;
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",Roboto,sans-serif;
+    font-size:15px; line-height:1.55; padding-bottom:40px;
+  }
+  header.topbar{
+    position:sticky; top:0; z-index:20;
+    background:rgba(14,16,20,.92); backdrop-filter:blur(14px);
+    border-bottom:1px solid var(--line); padding:14px 16px 10px;
+  }
+  header.topbar h1{margin:0; font-size:17px;}
+  .env-badge{display:inline-flex; align-items:center; gap:6px; margin-top:6px; font-size:12px; color:var(--sub);}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--sub);display:inline-block;}
+  .dot.on{background:var(--err); box-shadow:0 0 10px rgba(255,95,95,.9); animation:pulse 1.2s infinite;}
+  @keyframes pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+  main{padding:14px 12px 0; max-width:560px; margin:0 auto;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:14px; margin-bottom:14px;}
+  .card h2{margin:0 0 10px; font-size:13px; font-weight:600; color:var(--sub); letter-spacing:.8px; text-transform:uppercase;}
+  button{
+    appearance:none; border:1px solid var(--line); background:var(--card2); color:var(--txt);
+    border-radius:13px; padding:13px 12px; font-size:14px; font-weight:500; font-family:inherit;
+    cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:3px;
+    width:100%; margin-bottom:10px; transition:transform .08s ease, background .15s ease;
+  }
+  button:active{transform:scale(.98); background:#28303c;}
+  button .sub{font-size:11px; color:var(--sub); font-weight:400;}
+  button.danger{background:linear-gradient(180deg,#ff5f5f,#c93d3d); border-color:#ff7a7a;}
+  button.safe{background:linear-gradient(180deg,#33c46e,#1d9a52); border-color:#48d883;}
+  button.ghost{background:transparent;}
+  .stat{display:flex; justify-content:space-between; padding:7px 0; font-size:13.5px; border-bottom:1px dashed rgba(42,49,61,.6);}
+  .stat:last-child{border-bottom:none;}
+  .stat .k{color:var(--sub);}
+  .stat .v{font-family:ui-monospace,monospace; font-weight:600;}
+  .v.big{color:var(--err); font-size:17px;}
+  .v.ok{color:var(--ok);}
+  .note{font-size:12.5px; color:var(--sub); background:rgba(76,141,255,.08); border-left:3px solid var(--accent);
+    border-radius:0 10px 10px 0; padding:9px 11px; margin-top:12px; line-height:1.6;}
+  .note.warn{background:rgba(240,178,60,.09); border-left-color:var(--warn);}
+  .note.err{background:rgba(255,95,95,.1); border-left-color:var(--err);}
+  .note b{color:var(--txt);}
+  .logbox{max-height:250px; overflow-y:auto;}
+  .log-item{display:flex; gap:8px; font-size:12.5px; padding:6px 0; border-bottom:1px dashed rgba(42,49,61,.55);}
+  .log-time{color:#5f6b7d; flex:0 0 auto; font-family:ui-monospace,monospace; font-size:11px; padding-top:2px;}
+  .log-item.ok .log-text{color:var(--ok);}
+  .log-item.warn .log-text{color:var(--warn);}
+  .log-item.err .log-text{color:var(--err);}
+  .log-empty{color:var(--sub); font-size:12.5px; padding:6px 0;}
+  .row{display:flex; gap:10px; margin-top:10px;}
+  .row button{flex:1; padding:11px; font-size:13px; margin-bottom:0;}
+  .steps{font-size:13px; color:var(--sub); padding-left:18px; margin:0;}
+  .steps li{margin-bottom:7px; line-height:1.6;}
+  .steps li b{color:var(--txt);}
+  .switch{display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px dashed rgba(42,49,61,.6);}
+  .switch:last-of-type{border-bottom:none;}
+  .switch .name{font-size:13.5px;}
+  .switch .desc{font-size:11.5px; color:var(--sub); margin-top:2px;}
+  .toggle{width:46px; height:26px; border-radius:14px; background:#2a313d; position:relative; flex:0 0 auto; cursor:pointer; transition:background .2s;}
+  .toggle.on{background:var(--err);}
+  .toggle::after{content:""; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%; background:#fff; transition:transform .2s;}
+  .toggle.on::after{transform:translateX(20px);}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <h1>返回键陷阱测试台</h1>
+  <div class="env-badge"><span class="dot" id="dot"></span><span id="stateText">陷阱未开启</span></div>
+</header>
+
+<main>
+
+  <section class="card">
+    <h2>当前状态</h2>
+    <div class="stat"><span class="k">拦截返回次数</span><span class="v big" id="cnt">0</span></div>
+    <div class="stat"><span class="k">当前历史层数</span><span class="v" id="depth">—</span></div>
+    <div class="stat"><span class="k">陷阱状态</span><span class="v ok" id="onoff">关闭</span></div>
+    <button class="danger" id="btnStart"><span>开启全部陷阱（疯狂模式）</span><span class="sub">点了之后，返回键基本就废了</span></button>
+    <button class="safe" id="btnStop"><span>🛑 紧急解除全部陷阱</span><span class="sub">清定时器、放开返回，点这个能正常退出</span></button>
+    <div class="note err">
+      <b>先记住这个绿色按钮。</b>一旦开始，返回可能会一直被困在本页，只有它能真正救你。
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>陷阱开关</h2>
+    <div class="switch">
+      <div><div class="name">历史回填（popstate 反弹）</div><div class="desc">你点返回，我立刻 pushState 再塞一层</div></div>
+      <div class="toggle on" data-key="pop"></div>
+    </div>
+    <div class="switch">
+      <div><div class="name">定时灌历史</div><div class="desc">每秒自动 push 新记录，永远退不完</div></div>
+      <div class="toggle on" data-key="timer"></div>
+    </div>
+    <div class="switch">
+      <div><div class="name">hash 跳变堆栈</div><div class="desc">改 #hash 制造大量历史节点</div></div>
+      <div class="toggle on" data-key="hash"></div>
+    </div>
+    <div class="switch">
+      <div><div class="name">离开页面拦截</div><div class="desc">beforeunload，弹「确定离开吗」</div></div>
+      <div class="toggle" data-key="unload"></div>
+    </div>
+    <div class="switch">
+      <div><div class="name">iframe 历史污染</div><div class="desc">子框架塞历史，返回多退一层</div></div>
+      <div class="toggle" data-key="iframe"></div>
+    </div>
+    <button class="ghost" id="btnApply"><span>应用开关设置</span></button>
+  </section>
+
+  <section class="card">
+    <h2>手动复现按钮</h2>
+    <button id="m1"><span>① 手动塞 10 层历史</span><span class="sub">返回要连按十次</span></button>
+    <button id="m2"><span>② 触发一次返回反弹</span><span class="sub">history.back() 立刻被推回</span></button>
+    <button id="m3"><span>③ 跳到自身再造记录</span><span class="sub">模拟站内无限循环</span></button>
+    <button id="m4"><span>④ 弹「确定离开吗」确认</span><span class="sub">测试 beforeunload 是否生效</span></button>
+  </section>
+
+  <section class="card">
+    <h2>日志</h2>
+    <div class="logbox" id="log"><div class="log-empty">暂无记录</div></div>
+    <div class="row">
+      <button id="btnClear">清空</button>
+      <button id="btnCopy">复制</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>怎么测</h2>
+    <ol class="steps">
+      <li>点上面的<b>红色「开启全部陷阱」</b>。</li>
+      <li>按<b>手机系统返回键</b>，看是否退不出去、是否又刷回本页。</li>
+      <li>按<b>你 App 自带的后退按钮</b>，对比行为是否一致。</li>
+      <li>连续按十几次，观察计数是否一直在涨。</li>
+      <li>最后按<b>绿色按钮</b>解除，确认能正常离开。</li>
+    </ol>
+    <div class="note warn">
+      <b>两种「返回」的区别很重要：</b>系统返回键一般走 WebView 的 goBack()，App 自带按钮走你自己的 JS 桥或 history 判断。这两条路径若有一条没做防护，就会出现「系统键退得出去、App 按钮退不出去」，或者反过来。
+    </div>
+  </section>
+
+</main>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(s){ return document.querySelector(s); };
+  var APK = "https://aka.doubaocdn.com/s/TZiUp3Hgbp"; // 不用，占位防误用
+  var logEl = $("#log"), hasLog = false;
+
+  function pad(n){ return n < 10 ? "0" + n : "" + n; }
+  function t(){ var d = new Date(); return pad(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds()); }
+  function log(msg, level){
+    level = level || "info";
+    if(!hasLog){ logEl.innerHTML = ""; hasLog = true; }
+    var item = document.createElement("div");
+    item.className = "log-item " + level;
+    var a = document.createElement("span"); a.className = "log-time"; a.textContent = t();
+    var b = document.createElement("span"); b.className = "log-text"; b.textContent = msg;
+    item.appendChild(a); item.appendChild(b);
+    logEl.insertBefore(item, logEl.firstChild);
+    while(logEl.children.length > 200){ logEl.removeChild(logEl.lastChild); }
+  }
+
+  var S = {
+    on:false,
+    count:0,
+    timer:null,
+    hashTimer:null,
+    iframe:null,
+    opts:{pop:true, timer:true, hash:true, unload:false, iframe:false}
+  };
+
+  function updateStats(){
+    $("#cnt").textContent = S.count;
+    $("#depth").textContent = history.length;
+    $("#onoff").textContent = S.on ? "运行中（返回已被劫持）" : "关闭";
+    $("#onoff").className = "v " + (S.on ? "err" : "ok");
+    var dot = $("#dot"), st = $("#stateText");
+    if(S.on){ dot.className = "dot on"; st.textContent = "陷阱运行中，返回会一直被拦"; }
+    else { dot.className = "dot"; st.textContent = "陷阱未开启"; }
+  }
+
+  function pushOne(tag){
+    try{
+      history.pushState({t: Date.now(), tag: tag}, "", location.pathname + "?s=" + Date.now());
+    }catch(e){
+      log("pushState 失败：" + e.message, "err");
+    }
+  }
+
+  /* 核心：返回反弹 */
+  window.addEventListener("popstate", function(){
+    if(!S.on || !S.opts.pop) return;
+    S.count++;
+    updateStats();
+    log("检测到返回动作 → 立刻回填历史（第 " + S.count + " 次）", "warn");
+    pushOne("bounce");
+    if(S.count % 3 === 0){ pushOne("bounce2"); }
+  });
+
+  /* 定时灌历史 */
+  function startTimer(){
+    if(S.timer) return;
+    S.timer = setInterval(function(){
+      if(!S.on) return;
+      pushOne("tick");
+      updateStats();
+    }, 1000);
+  }
+
+  /* hash 堆栈 */
+  function startHash(){
+    if(S.hashTimer) return;
+    var i = 0;
+    S.hashTimer = setInterval(function(){
+      if(!S.on || !S.opts.hash) return;
+      i++;
+      try{ location.hash = "trap" + i; }catch(e){}
+    }, 1500);
+  }
+
+  /* iframe 历史污染 */
+  function startIframe(){
+    if(S.iframe) return;
+    var f = document.createElement("iframe");
+    f.style.display = "none";
+    document.body.appendChild(f);
+    S.iframe = f;
+    try{
+      var w = f.contentWindow;
+      for(var i = 0; i < 5; i++){
+        w.history.pushState({i:i}, "", location.href + "#f" + i);
+      }
+      log("iframe 已塞入 5 层历史", "warn");
+    }catch(e){ log("iframe 操作失败：" + e.message, "err"); }
+  }
+
+  function stopIframe(){
+    if(S.iframe && S.iframe.parentNode){
+      S.iframe.parentNode.removeChild(S.iframe);
+    }
+    S.iframe = null;
+  }
+
+  /* beforeunload */
+  function onBeforeUnload(e){
+    if(!S.on || !S.opts.unload) return;
+    e.preventDefault();
+    e.returnValue = "确定要离开吗？";
+    return "确定要离开吗？";
+  }
+
+  function start(){
+    S.on = true;
+    S.count = 0;
+    log("=== 陷阱已开启（全部方式） ===", "err");
+    for(var i = 0; i < 8; i++){ pushOne("seed"); }
+    log("已预埋 8 层历史，返回需要连按多次", "warn");
+    startTimer();
+    startHash();
+    if(S.opts.iframe){ startIframe(); }
+    if(S.opts.unload){ window.addEventListener("beforeunload", onBeforeUnload); }
+    updateStats();
+  }
+
+  function stop(){
+    S.on = false;
+    if(S.timer){ clearInterval(S.timer); S.timer = null; }
+    if(S.hashTimer){ clearInterval(S.hashTimer); S.hashTimer = null; }
+    stopIframe();
+    window.removeEventListener("beforeunload", onBeforeUnload);
+    log("=== 已解除全部陷阱，现在可以正常返回 ===", "ok");
+    updateStats();
+  }
+
+  /* 手动按钮 */
+  $("#m1").addEventListener("click", function(){
+    for(var i = 0; i < 10; i++){ pushOne("manual"); }
+    updateStats();
+    log("手动塞入 10 层历史", "warn");
+  });
+
+  $("#m2").addEventListener("click", function(){
+    log("执行 history.back()，观察是否被弹回", "warn");
+    history.back();
+  });
+
+  $("#m3").addEventListener("click", function(){
+    log("跳到自身再造一条记录", "warn");
+    history.pushState({t:Date.now()}, "", location.pathname + "?loop=" + Date.now());
+    updateStats();
+  });
+
+  $("#m4").addEventListener("click", function(){
+    log("尝试触发 beforeunload 确认框", "warn");
+    S.opts.unload = true;
+    window.addEventListener("beforeunload", onBeforeUnload);
+    var ev = new Event("beforeunload", {cancelable:true});
+    window.dispatchEvent(ev);
+    log("已派发事件；若内核支持，应出现「确定离开吗」", "warn");
+  });
+
+  /* 开关 */
+  Array.prototype.slice.call(document.querySelectorAll(".toggle")).forEach(function(el){
+    el.addEventListener("click", function(){
+      var k = el.getAttribute("data-key");
+      S.opts[k] = !S.opts[k];
+      el.classList.toggle("on", S.opts[k]);
+      log("开关「" + k + "」→ " + (S.opts[k] ? "开" : "关"));
+    });
+  });
+
+  $("#btnApply").addEventListener("click", function(){
+    if(!S.on){ log("陷阱未开启，先点红色按钮", "warn"); return; }
+    if(S.opts.iframe){ startIframe(); } else { stopIframe(); }
+    if(S.opts.unload){ window.addEventListener("beforeunload", onBeforeUnload); }
+    else { window.removeEventListener("beforeunload", onBeforeUnload); }
+    if(!S.opts.timer && S.timer){ clearInterval(S.timer); S.timer = null; }
+    if(S.opts.timer){ startTimer(); }
+    if(!S.opts.hash && S.hashTimer){ clearInterval(S.hashTimer); S.hashTimer = null; }
+    if(S.opts.hash){ startHash(); }
+    log("开关设置已应用", "ok");
+  });
+
+  $("#btnStart").addEventListener("click", start);
+  $("#btnStop").addEventListener("click", stop);
+
+  $("#btnClear").addEventListener("click", function(){
+    logEl.innerHTML = '<div class="log-empty">暂无记录</div>';
+    hasLog = false;
+  });
+
+  $("#btnCopy").addEventListener("click", function(){
+    var lines = [];
+    Array.prototype.slice.call(logEl.querySelectorAll(".log-item")).forEach(function(it){
+      var a = it.querySelector(".log-time"), b = it.querySelector(".log-text");
+      lines.push((a ? a.textContent : "") + "  " + (b ? b.textContent : ""));
+    });
+    var text = lines.reverse().join("\n");
+    if(!text){ log("日志为空", "warn"); return; }
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text).then(function(){ log("已复制", "ok"); })
+      .catch(function(){ log("复制失败", "err"); });
+    }else{
+      log("此环境不支持剪贴板", "warn");
+    }
+  });
+
+  updateStats();
+  log("页面已加载，点红色按钮开始测试");
+})();
+</script>
+</body>
+</html>
